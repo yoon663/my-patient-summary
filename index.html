@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Social Needs Snapshot | Pre-visit review</title>
+  <title>Social Needs Snapshot</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <style>
     :root {
@@ -13,6 +13,7 @@
       background: #f5f8fc;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       font-size: 1rem;
       line-height: 1.5;
@@ -25,7 +26,7 @@
     h2 { font-size: 1.25rem; margin: 0 0 0.75rem; }
     h3 { font-size: 1rem; margin: 0; }
     p { margin: 0.4rem 0; }
-    .subtitle { color: #344563; margin-top: 0.35rem; }
+    .subtitle, .muted { color: #344563; margin-top: 0.35rem; }
     .panel {
       background: #fff;
       border: 1px solid #c8d8ec;
@@ -33,25 +34,36 @@
       margin-top: 1rem;
       padding: 1rem;
     }
-    .overview-grid, .card-grid {
+    .mode-grid, .overview-grid, .domain-grid {
       display: grid;
       gap: 0.75rem;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .overview-card, .need-card, .screening-card, .service-card {
+    .mode-card, .overview-card, .domain-card {
+      background: #fff;
       border: 1px solid #c8d8ec;
       border-radius: 0.65rem;
       min-width: 0;
-      padding: 0.85rem;
+      padding: 1rem;
     }
-    .overview-card { background: #f4f9ff; }
+    .mode-card { background: #f4f9ff; }
+    .demo-card { background: #fffaf0; border-color: #e6ca82; }
+    .live-card { background: #effbfb; border-color: #9edbd8; }
     .screening-panel { background: #effbfb; border-color: #9edbd8; }
     .needs-panel { background: #fffaf0; border-color: #f0dfb8; }
-    .services-panel { background: #f1f8ff; border-color: #b7d9f7; }
+    .activities-panel { background: #f1f8ff; border-color: #b7d9f7; }
     .timeline-panel { background: #f7fbff; }
-    .screening-card, .need-card, .service-card { background: #fff; }
-    .card-label { color: #344563; font-size: 0.9rem; font-weight: 700; }
-    .card-value { margin-top: 0.35rem; }
+    .domain-card { background: #fff; }
+    .source-banner {
+      border: 2px solid #526782;
+      border-radius: 0.5rem;
+      font-weight: 700;
+      margin: 1rem 0;
+      padding: 0.65rem 0.8rem;
+    }
+    .source-demo { background: #fff3cd; border-color: #8a5a00; color: #573b00; }
+    .source-live { background: #e5f7f5; border-color: #087e78; color: #064e4b; }
+    .feature-list { margin: 0.65rem 0; padding-left: 1.25rem; }
     dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 0.7rem; margin: 0.5rem 0 0; }
     dt { font-weight: 700; }
     dd { margin: 0; overflow-wrap: anywhere; }
@@ -74,7 +86,25 @@
       min-height: 2.6rem;
       padding: 0.45rem 0.65rem;
     }
-    .screening-date { color: #344563; }
+    button, .button-link {
+      background: #173b70;
+      border: 1px solid #173b70;
+      border-radius: 0.35rem;
+      color: #fff;
+      cursor: pointer;
+      display: inline-block;
+      min-height: 2.6rem;
+      padding: 0.5rem 0.8rem;
+      text-decoration: none;
+    }
+    button:focus-visible, a:focus-visible, select:focus-visible {
+      outline: 3px solid #e08b00;
+      outline-offset: 2px;
+    }
+    .button-secondary { background: #fff; color: #173b70; }
+    .section-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    .card-label { color: #344563; font-size: 0.9rem; font-weight: 700; }
+    .card-value { margin-top: 0.35rem; }
     .status-line { color: #344563; }
     .status-pill {
       border: 1px solid #526782;
@@ -84,6 +114,11 @@
       margin-top: 0.5rem;
       padding: 0.1rem 0.6rem;
     }
+    .domain-food { border-top: 0.3rem solid #168b8b; }
+    .domain-housing { border-top: 0.3rem solid #7250a1; }
+    .domain-transportation { border-top: 0.3rem solid #1665a8; }
+    .domain-financial { grid-column: 1 / -1; }
+    .domain-label { color: #172554; font-weight: 700; }
     .empty-state { background: #fff; border-left: 0.25rem solid #526782; padding: 0.65rem 0.8rem; }
     .error-text { color: #7f1d1d; font-weight: 600; }
     .timeline { list-style: none; margin: 0.5rem 0 0; padding: 0; }
@@ -107,10 +142,11 @@
     .timeline-date { font-weight: 700; margin-right: 0.45rem; }
     #loading { font-weight: 600; }
     #error { border-left: 0.25rem solid #7f1d1d; padding-left: 0.75rem; }
-    #sign-out { display: inline-block; margin: 1.25rem 0 0.5rem; }
-    @media (max-width: 40rem) {
+    #sign-out, #exit-demo { margin: 1.25rem 0 0.5rem; }
+    @media (max-width: 42rem) {
       body { padding: 1rem; }
-      .overview-grid, .card-grid { grid-template-columns: minmax(0, 1fr); }
+      .mode-grid, .overview-grid, .domain-grid { grid-template-columns: minmax(0, 1fr); }
+      .domain-financial { grid-column: auto; }
       dl { grid-template-columns: 1fr; gap: 0; }
       dd { margin-bottom: 0.35rem; }
       .section-heading { align-items: flex-start; flex-direction: column; }
@@ -121,22 +157,63 @@
   <main>
     <header>
       <h1>Social Needs Snapshot</h1>
-      <p class="subtitle">Pre-visit review · Sandbox patient data</p>
+      <p class="subtitle">Provider pre-visit review</p>
     </header>
 
-    <section id="signed-out" class="panel" aria-labelledby="signed-out-heading">
-      <h2 id="signed-out-heading">Sign in to review a patient</h2>
-      <p>Sign in through the SMART sandbox to see the selected patient's social needs and upcoming visit.</p>
-      <ul>
-        <li><a href="./launch.html">Sign in</a></li>
-        <li><a href="./health.html">Health check</a></li>
-      </ul>
+    <section id="mode-picker" class="panel" aria-labelledby="mode-heading">
+      <h2 id="mode-heading">Choose a data mode</h2>
+      <p>Both modes use this same dashboard. Choose the source you want to review.</p>
+      <div class="mode-grid">
+        <article class="mode-card demo-card">
+          <h3>Synthetic Demo</h3>
+          <p>Fictional patients and example history stored locally in this app.</p>
+          <ul class="feature-list">
+            <li>Multiple demo patients</li>
+            <li>Historical screenings, needs, counseling, and referrals</li>
+            <li>No FHIR server changes</li>
+          </ul>
+          <button id="open-demo" type="button">Choose a fictional patient</button>
+        </article>
+        <article class="mode-card live-card">
+          <h3>Live FHIR Sandbox</h3>
+          <p>Use the current SMART patient sign-in and view records authorized by that access token.</p>
+          <ul class="feature-list">
+            <li>Live sandbox data only</li>
+            <li>Read-only FHIR requests</li>
+            <li>No automatic demo fallback</li>
+          </ul>
+          <a class="button-link" href="./launch.html">Sign in to the live sandbox</a>
+          <p><a href="./launch/launch.html">Browse sandbox patients before signing in</a></p>
+        </article>
+      </div>
+      <p><a href="./health.html">Health check</a></p>
     </section>
 
-    <p id="loading" role="status" hidden>Loading the patient record and pre-visit information…</p>
+    <section id="demo-picker" class="panel demo-card" aria-labelledby="demo-picker-heading" hidden>
+      <h2 id="demo-picker-heading">Synthetic Demo patient selection</h2>
+      <p class="source-banner source-demo">SYNTHETIC DEMO — fictional records; not authentication and not written to FHIR.</p>
+      <label for="demo-patient">Fictional patient</label>
+      <select id="demo-patient"></select>
+      <div class="section-actions">
+        <button id="load-demo" type="button">Open demo record</button>
+        <button id="back-to-modes" class="button-secondary" type="button">Back to data modes</button>
+      </div>
+    </section>
+
+    <p id="loading" role="status" hidden>Loading the selected patient record…</p>
     <p id="error" role="alert" class="error-text" hidden></p>
 
-    <div id="record" hidden>
+    <div id="dashboard" hidden>
+      <p id="source-banner" class="source-banner" role="status"></p>
+      <div class="section-actions">
+        <div id="demo-patient-switcher" class="control-row" hidden>
+          <label for="dashboard-patient">Demo patient</label>
+          <select id="dashboard-patient"></select>
+        </div>
+        <button id="exit-demo" class="button-secondary" type="button" hidden>Back to data modes</button>
+        <button id="sign-out" class="button-secondary" type="button" hidden>Sign out of live sandbox</button>
+      </div>
+
       <section class="overview-grid" aria-label="Patient and next appointment">
         <article class="overview-card">
           <h2>Patient Information</h2>
@@ -148,7 +225,7 @@
         </article>
         <article class="overview-card" aria-labelledby="appointment-heading">
           <h2 id="appointment-heading">Next Appointment</h2>
-          <p id="appointment-date" class="card-value">Loading appointment…</p>
+          <p id="appointment-date" class="card-value">Not recorded</p>
           <p id="appointment-reason" class="status-line"></p>
           <p id="appointment-error" class="error-text" hidden></p>
         </article>
@@ -158,47 +235,48 @@
         <div class="section-heading">
           <div>
             <h2 id="screening-heading">SDoH Screening Results</h2>
-            <p id="screening-date-label" class="screening-date">Choose a screening date.</p>
+            <p id="screening-date-label" class="status-line">Choose a screening date.</p>
           </div>
           <div class="control-row">
             <label for="screening-select">Screening date</label>
-            <select id="screening-select" aria-describedby="screening-date-label"></select>
+            <select id="screening-select"></select>
           </div>
         </div>
         <p id="screening-error" class="error-text" hidden></p>
-        <p id="screening-empty" class="empty-state" hidden>No matching SDoH screening observations were found.</p>
-        <div id="screening-cards" class="card-grid"></div>
+        <p id="screening-empty" class="empty-state" hidden>No matching SDoH screening results were found.</p>
+        <div id="screening-cards" class="domain-grid"></div>
       </section>
 
       <section class="panel needs-panel" aria-labelledby="needs-heading">
         <h2 id="needs-heading">Identified Social Needs</h2>
-        <p id="conditions-error" class="error-text" hidden></p>
-        <p id="conditions-empty" class="empty-state" hidden>No social needs were identified in the patient's Condition records.</p>
-        <div id="needs-cards" class="card-grid"></div>
+        <p id="needs-error" class="error-text" hidden></p>
+        <p id="needs-empty" class="empty-state" hidden>No social needs were recorded for this patient.</p>
+        <div id="needs-cards" class="domain-grid"></div>
       </section>
 
-      <section class="panel services-panel" aria-labelledby="services-heading">
-        <h2 id="services-heading">Referrals &amp; Services</h2>
-        <p id="services-error" class="error-text" hidden></p>
-        <p id="services-empty" class="empty-state" hidden>No social-service referrals were found.</p>
-        <div id="services-cards" class="card-grid"></div>
+      <section class="panel activities-panel" aria-labelledby="activities-heading">
+        <h2 id="activities-heading">Counseling, Referrals &amp; Services</h2>
+        <p id="activities-error" class="error-text" hidden></p>
+        <p id="activities-empty" class="empty-state" hidden>No counseling activities or social-service referrals were recorded.</p>
+        <p class="muted">A referral being placed does not mean a service was completed. Missing completion documentation is shown as unknown.</p>
+        <div id="activities-cards" class="domain-grid"></div>
       </section>
 
       <section class="panel timeline-panel" aria-labelledby="timeline-heading">
         <div class="section-heading">
           <div>
             <h2 id="timeline-heading">Over Time</h2>
-            <p class="status-line">Recorded screenings, social needs, and services</p>
+            <p class="status-line">Screenings, identified needs, counseling, referrals, and documented services</p>
           </div>
           <div class="control-row">
             <label for="timeline-filter">Social need</label>
             <select id="timeline-filter">
+              <option value="all">All social needs</option>
               <option value="food">Food insecurity</option>
               <option value="housing">Housing instability</option>
               <option value="transportation">Transportation</option>
               <option value="financial">Financial strain</option>
               <option value="other">Other social need</option>
-              <option value="all">All social needs</option>
             </select>
           </div>
         </div>
@@ -206,471 +284,9 @@
         <p id="timeline-empty" class="empty-state" hidden>No recorded events for this social need.</p>
         <ol id="timeline-list" class="timeline"></ol>
       </section>
-
-      <p><a href="./" id="sign-out">Sign out</a></p>
     </div>
   </main>
-
-  <script>
-    var screeningCodes = [
-      "96777-8", "93025-5", "71802-3", "96778-6", "93033-9",
-      "88122-7", "88123-5", "93030-5", "76513-1"
-    ];
-    var domainLabels = {
-      food: "Food insecurity",
-      housing: "Housing instability",
-      transportation: "Transportation",
-      financial: "Financial strain",
-      other: "Other social need"
-    };
-    var screeningGroups = [];
-    var timelineEvents = [];
-    var params = new URLSearchParams(location.search);
-    var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
-    var signedOut = document.getElementById("signed-out");
-    var loading = document.getElementById("loading");
-    var record = document.getElementById("record");
-
-    if (cameBackFromAuth) {
-      signedOut.hidden = true;
-      loading.hidden = false;
-    }
-
-    FHIR.oauth2.ready()
-      .then(function (client) {
-        if (!cameBackFromAuth) return;
-        record.hidden = false;
-        return client.patient.read().then(function (patient) {
-          renderPatient(patient);
-          var patientId = client.patient.id;
-          return Promise.all([
-            safeSearch(client, "Observation", patientId, "code=" + encodeURIComponent(screeningCodes.join(",")) + "&_sort=-date"),
-            safeSearch(client, "Condition", patientId, "_sort=-recorded-date"),
-            safeSearch(client, "ServiceRequest", patientId, "_sort=-authored"),
-            safeSearch(client, "Appointment", patientId, "_sort=date")
-          ]).then(function (responses) {
-            renderScreenings(responses[0]);
-            renderConditions(responses[1]);
-            renderServices(responses[2]);
-            renderAppointment(responses[3]);
-            setError(
-              "timeline-error",
-              responses.some(function (response) { return !!response.error; })
-                ? "The timeline may be incomplete because some records could not be loaded."
-                : ""
-            );
-            renderTimeline();
-          });
-        });
-      })
-      .catch(function () {
-        if (cameBackFromAuth) showError("We couldn't load the signed-in patient's record. Please try signing in again.");
-      })
-      .then(function () {
-        loading.hidden = true;
-      });
-
-    document.getElementById("sign-out").addEventListener("click", function (event) {
-      event.preventDefault();
-      sessionStorage.clear();
-      location.href = "./";
-    });
-    document.getElementById("screening-select").addEventListener("change", renderSelectedScreening);
-    document.getElementById("timeline-filter").addEventListener("change", renderTimeline);
-
-    // Requests a patient-scoped search for one FHIR resource and reports a section error without hiding other loaded data.
-    function safeSearch(client, resourceType, patientId, options) {
-      var query = resourceType + "?patient=" + encodeURIComponent(patientId) + "&_count=100";
-      if (options) query += "&" + options;
-      return client.request(query).then(function (bundle) {
-        return {
-          resources: ((bundle && bundle.entry) || [])
-            .map(function (entry) { return entry.resource; })
-            .filter(function (resource) { return resource && resource.resourceType === resourceType; }),
-          error: ""
-        };
-      }).catch(function () {
-        return { resources: [], error: "Could not load " + resourceType + " records." };
-      });
-    }
-
-    // Reads Patient.name, birthDate, and identifiers so the clinician sees who the pre-visit snapshot belongs to.
-    function renderPatient(patient) {
-      document.getElementById("patient-name").textContent = formatName(patient);
-      document.getElementById("patient-dob").textContent = patient.birthDate || "Not recorded";
-      document.getElementById("patient-mrn").textContent = findMrn(patient.identifier);
-    }
-
-    // Reads Patient.name as a list and uses available text, given, and family fields for a safe patient name.
-    function formatName(patient) {
-      var names = Array.isArray(patient.name) ? patient.name : [];
-      var name = names.filter(function (item) { return item && item.use === "official"; })[0] || names[0];
-      if (!name) return "Name not recorded";
-      if (name.text) return name.text;
-      var given = Array.isArray(name.given) ? name.given.join(" ") : "";
-      return (given + " " + (name.family || "")).trim() || "Name not recorded";
-    }
-
-    // Reads Patient.identifier type and value so only an identifier marked as an MRN is shown as the MRN.
-    function findMrn(identifiers) {
-      var list = Array.isArray(identifiers) ? identifiers : [];
-      var mrn = list.filter(function (identifier) {
-        var codings = identifier.type && Array.isArray(identifier.type.coding) ? identifier.type.coding : [];
-        return codings.some(function (coding) { return coding.code === "MR"; })
-          || (identifier.type && /mrn|medical record/i.test(identifier.type.text || ""))
-          || /mrn/i.test(identifier.system || "");
-      })[0];
-      return (mrn && mrn.value) || "Not recorded";
-    }
-
-    // Reads FHIR dates and formats date-only values without shifting them across time zones.
-    function formatDate(value, includeTime) {
-      if (!value) return "";
-      var date;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        var parts = value.split("-");
-        date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      } else {
-        date = new Date(value);
-      }
-      if (isNaN(date.getTime())) return value;
-      var options = includeTime
-        ? { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }
-        : { year: "numeric", month: "short", day: "numeric" };
-      return date.toLocaleString(undefined, options);
-    }
-
-    // Reads each resource's effective, issued, recorded, authored, or start date to order screenings and timeline events.
-    function resourceDate(resource) {
-      if (!resource) return "";
-      return resource.effectiveDateTime
-        || (resource.effectivePeriod && resource.effectivePeriod.start)
-        || resource.issued
-        || resource.recordedDate
-        || resource.authoredOn
-        || resource.start
-        || (resource.onsetPeriod && resource.onsetPeriod.start)
-        || resource.onsetDateTime
-        || "";
-    }
-
-    // Reads LOINC and display text to group a social screening question into one of the four review domains.
-    function domainForConcept(concept) {
-      if (!concept) return "";
-      var coding = Array.isArray(concept.coding) ? concept.coding : [];
-      var codes = coding.map(function (item) { return item.code || ""; });
-      var text = [concept.text].concat(coding.map(function (item) {
-        return (item.display || "") + " " + (item.code || "");
-      })).join(" ").toLowerCase();
-      if (codes.some(function (code) { return ["88122-7", "88123-5", "88121-9"].indexOf(code) !== -1; })
-          || /food|hunger/.test(text)) return "food";
-      if (codes.some(function (code) { return ["71802-3", "96778-6", "93033-9"].indexOf(code) !== -1; })
-          || /housing|homeless|shelter|living situation|place where you live/.test(text)
-          || /z59\.(0|1|8)/.test(text)) return "housing";
-      if (codes.indexOf("93030-5") !== -1 || /transport|transit|ride assistance/.test(text)
-          || /z59\.82/.test(text)) return "transportation";
-      if (codes.indexOf("76513-1") !== -1 || /financial|finance|money strain|pay for the very basics/.test(text)
-          || /z59\.(6|86)/.test(text)) return "financial";
-      return "";
-    }
-
-    // Reads Observation value[x] fields or component value[x] fields so a screening answer is displayed in plain language.
-    function observationValue(item) {
-      if (!item) return "Not recorded";
-      if (item.valueCodeableConcept) {
-        var answer = conceptText(item.valueCodeableConcept);
-        var answerCode = item.valueCodeableConcept.coding && item.valueCodeableConcept.coding[0]
-          ? item.valueCodeableConcept.coding[0].code
-          : "";
-        var knownAnswers = {
-          "LA33-6": "Yes",
-          "LA32-8": "No",
-          "LA28397-0": "Often true",
-          "LA6729-3": "Sometimes true",
-          "LA28398-8": "Never true"
-        };
-        return knownAnswers[answerCode] || answer;
-      }
-      if (item.valueString != null) return item.valueString;
-      if (item.valueBoolean != null) return item.valueBoolean ? "Yes" : "No";
-      if (item.valueInteger != null) return String(item.valueInteger);
-      if (item.valueQuantity && item.valueQuantity.value != null) {
-        return String(item.valueQuantity.value) + (item.valueQuantity.unit ? " " + item.valueQuantity.unit : "");
-      }
-      return "Not recorded";
-    }
-
-    // Reads Observation.code, component codes, and observation dates to build date-selectable screening results.
-    function renderScreenings(response) {
-      setError("screening-error", response.error);
-      var groupsByDate = {};
-      response.resources.forEach(function (observation) {
-        var date = resourceDate(observation);
-        var key = date ? date.slice(0, 10) : "undated";
-        var items = Array.isArray(observation.component) && observation.component.length
-          ? observation.component
-          : [observation];
-        items.forEach(function (item) {
-          var domain = domainForConcept(item.code || observation.code);
-          if (!domain) return;
-          if (!groupsByDate[key]) groupsByDate[key] = { key: key, date: date, values: {} };
-          var previous = groupsByDate[key].values[domain];
-          var currentTime = Date.parse(date || "") || 0;
-          var previousTime = previous ? Date.parse(previous.date || "") || 0 : -1;
-          if (!previous || currentTime >= previousTime) {
-            groupsByDate[key].values[domain] = {
-              value: observationValue(item),
-              date: date,
-              resource: observation
-            };
-          }
-        });
-      });
-      screeningGroups = Object.keys(groupsByDate).map(function (key) { return groupsByDate[key]; });
-      screeningGroups.sort(function (left, right) {
-        return (Date.parse(right.date || "") || 0) - (Date.parse(left.date || "") || 0);
-      });
-      screeningGroups.forEach(function (group) {
-        Object.keys(group.values).forEach(function (domain) {
-          timelineEvents.push({
-            domain: domain,
-            date: group.values[domain].date || group.date,
-            text: domainLabels[domain] + " reported at screening: " + group.values[domain].value
-          });
-        });
-      });
-
-      var selector = document.getElementById("screening-select");
-      selector.textContent = "";
-      if (!screeningGroups.length) {
-        var option = document.createElement("option");
-        option.textContent = response.error ? "Screening dates unavailable" : "No screening dates found";
-        option.value = "";
-        selector.appendChild(option);
-        selector.disabled = true;
-        document.getElementById("screening-empty").hidden = !!response.error;
-        renderSelectedScreening();
-        return;
-      }
-      selector.disabled = false;
-      document.getElementById("screening-empty").hidden = true;
-      screeningGroups.forEach(function (group, index) {
-        var option = document.createElement("option");
-        option.value = group.key;
-        option.textContent = group.date ? formatDate(group.date, false) : "Date not recorded";
-        selector.appendChild(option);
-        if (index === 0) selector.value = group.key;
-      });
-      renderSelectedScreening();
-    }
-
-    // Reads the selected screening's values to show the four domain answers for that date.
-    function renderSelectedScreening() {
-      var selector = document.getElementById("screening-select");
-      var group = screeningGroups.filter(function (item) { return item.key === selector.value; })[0];
-      document.getElementById("screening-date-label").textContent = group && group.date
-        ? "Showing " + formatDate(group.date, false)
-        : "No dated screening is available.";
-      var container = document.getElementById("screening-cards");
-      container.textContent = "";
-      ["food", "housing", "transportation", "financial"].forEach(function (domain) {
-        var card = document.createElement("article");
-        card.className = "screening-card";
-        var heading = document.createElement("h3");
-        heading.textContent = domainLabels[domain];
-        var answer = document.createElement("p");
-        answer.className = "card-value";
-        answer.textContent = group && group.values[domain] ? group.values[domain].value : "Not recorded";
-        card.appendChild(heading);
-        card.appendChild(answer);
-        container.appendChild(card);
-      });
-    }
-
-    // Reads Condition.code, category, clinicalStatus, and recorded dates to show documented social needs and their status.
-    function renderConditions(response) {
-      setError("conditions-error", response.error);
-      var container = document.getElementById("needs-cards");
-      container.textContent = "";
-      var socialConditions = response.resources.filter(function (condition) {
-        return conditionDomain(condition) !== "";
-      });
-      document.getElementById("conditions-empty").hidden = !!response.error || socialConditions.length > 0;
-      socialConditions.forEach(function (condition) {
-        var domain = conditionDomain(condition);
-        var card = document.createElement("article");
-        card.className = "need-card";
-        var heading = document.createElement("h3");
-        heading.textContent = conceptText(condition.code) || domainLabels[domain];
-        var status = document.createElement("p");
-        status.className = "status-pill";
-        status.textContent = "Clinical status: " + (conceptText(condition.clinicalStatus) || "Not recorded");
-        if (heading.textContent.toLowerCase() !== domainLabels[domain].toLowerCase()) {
-          var label = document.createElement("p");
-          label.className = "card-label";
-          label.textContent = domainLabels[domain];
-          card.appendChild(label);
-        }
-        card.appendChild(heading);
-        card.appendChild(status);
-        var date = resourceDate(condition);
-        if (date) {
-          var dateLine = document.createElement("p");
-          dateLine.className = "status-line";
-          dateLine.textContent = "Recorded " + formatDate(date, false);
-          card.appendChild(dateLine);
-        }
-        container.appendChild(card);
-        timelineEvents.push({
-          domain: domain,
-          date: date,
-          text: (conceptText(condition.code) || domainLabels[domain]) + " documented — "
-            + (conceptText(condition.clinicalStatus) || "status not recorded")
-        });
-      });
-    }
-
-    // Reads Condition.code and category to keep social-determinant needs and other SDoH-coded conditions in the pre-visit list.
-    function conditionDomain(condition) {
-      var domain = domainForConcept(condition.code);
-      if (domain) return domain;
-      var categories = Array.isArray(condition.category) ? condition.category : [];
-      var socialCategory = categories.some(function (category) {
-        return /sdoh|social/.test(conceptText(category).toLowerCase());
-      });
-      return socialCategory ? "other" : "";
-    }
-
-    // Reads ServiceRequest.code, category, reason, status, and authoredOn so clinicians can review social referrals and services.
-    function renderServices(response) {
-      setError("services-error", response.error);
-      var container = document.getElementById("services-cards");
-      container.textContent = "";
-      var services = response.resources.filter(function (service) {
-        return serviceDomain(service) !== "";
-      });
-      document.getElementById("services-empty").hidden = !!response.error || services.length > 0;
-      services.forEach(function (service) {
-        var domain = serviceDomain(service);
-        var title = conceptText(service.code) || "Social service referral";
-        var card = document.createElement("article");
-        card.className = "service-card";
-        var label = document.createElement("p");
-        label.className = "card-label";
-        label.textContent = domainLabels[domain];
-        var heading = document.createElement("h3");
-        heading.textContent = title;
-        var status = document.createElement("p");
-        status.className = "status-pill";
-        status.textContent = "Status: " + (service.status || "Not recorded");
-        card.appendChild(label);
-        card.appendChild(heading);
-        card.appendChild(status);
-        var reason = (service.reasonCode || []).map(conceptText).filter(Boolean).join(", ");
-        if (reason) {
-          var reasonLine = document.createElement("p");
-          reasonLine.textContent = "Reason: " + reason;
-          card.appendChild(reasonLine);
-        }
-        var date = resourceDate(service);
-        if (date) {
-          var dateLine = document.createElement("p");
-          dateLine.className = "status-line";
-          dateLine.textContent = "Requested " + formatDate(date, false);
-          card.appendChild(dateLine);
-        }
-        container.appendChild(card);
-        timelineEvents.push({
-          domain: domain,
-          date: date,
-          text: title + " — " + (service.status || "status not recorded")
-        });
-      });
-    }
-
-    // Reads ServiceRequest descriptions and categories to classify referrals by social need.
-    function serviceDomain(service) {
-      var concepts = [service.code].concat(service.category || [], service.reasonCode || []);
-      for (var index = 0; index < concepts.length; index += 1) {
-        var domain = domainForConcept(concepts[index]);
-        if (domain) return domain;
-      }
-      var text = concepts.map(conceptText).join(" ").toLowerCase();
-      return /social work|social service|community support|food assistance|housing support|transportation assistance/.test(text)
-        ? "other"
-        : "";
-    }
-
-    // Reads Appointment.start, status, and reasonCode so the clinician sees the next scheduled visit.
-    function renderAppointment(response) {
-      setError("appointment-error", response.error);
-      var now = Date.now();
-      var upcoming = response.resources.filter(function (appointment) {
-        return appointment.start && Date.parse(appointment.start) >= now
-          && ["cancelled", "entered-in-error"].indexOf(appointment.status) === -1;
-      }).sort(function (left, right) {
-        return Date.parse(left.start) - Date.parse(right.start);
-      })[0];
-      var date = document.getElementById("appointment-date");
-      var reason = document.getElementById("appointment-reason");
-      if (!upcoming) {
-        date.textContent = response.error ? "Appointment information unavailable." : "No upcoming appointment found.";
-        reason.textContent = "";
-        return;
-      }
-      date.textContent = formatDate(upcoming.start, true);
-      reason.textContent = (upcoming.reasonCode || []).map(conceptText).filter(Boolean).join(", ")
-        || "Visit reason not recorded";
-    }
-
-    // Reads resource code text, coding displays, and codes for safe visible labels.
-    function conceptText(concept) {
-      if (!concept) return "";
-      if (typeof concept === "string") return concept;
-      if (concept.text) return concept.text;
-      var coding = Array.isArray(concept.coding) ? concept.coding : [];
-      var first = coding.filter(function (item) { return item.display || item.code; })[0];
-      if (first) return first.display || first.code;
-      return concept.code || "";
-    }
-
-    // Builds dated events from the loaded screening, Condition, and ServiceRequest records for the selected need.
-    function renderTimeline() {
-      var filter = document.getElementById("timeline-filter").value;
-      var events = timelineEvents.filter(function (event) {
-        return filter === "all" || event.domain === filter;
-      }).sort(function (left, right) {
-        return (Date.parse(left.date || "") || 0) - (Date.parse(right.date || "") || 0);
-      });
-      var list = document.getElementById("timeline-list");
-      list.textContent = "";
-      document.getElementById("timeline-empty").hidden = events.length > 0;
-      events.forEach(function (event) {
-        var item = document.createElement("li");
-        var date = document.createElement("span");
-        date.className = "timeline-date";
-        date.textContent = event.date ? formatDate(event.date, false) : "Date not recorded";
-        var text = document.createElement("span");
-        text.textContent = event.text;
-        item.appendChild(date);
-        item.appendChild(text);
-        list.appendChild(item);
-      });
-    }
-
-    // Reads only the requested section's error text so partial FHIR failures remain visible to the clinician.
-    function setError(id, message) {
-      var node = document.getElementById(id);
-      node.textContent = message || "";
-      node.hidden = !message;
-    }
-
-    // Displays a plain-language message when SMART authorization or the signed-in Patient read fails.
-    function showError(message) {
-      var node = document.getElementById("error");
-      node.textContent = message;
-      node.hidden = false;
-    }
-  </script>
+  <script src="./data-sources.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
