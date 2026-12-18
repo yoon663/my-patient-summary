@@ -67,22 +67,23 @@
           title: "Discussed local food pantry options", status: "documented"
         },
         {
-          date: "2026-11-12", domain: "food", type: "referral",
-          title: "Food pantry referral", status: "placed", completionStatus: "unknown"
+          id: "abdul-food-referral", date: "2026-11-12", domain: "food", type: "referral",
+          title: "Food pantry referral", status: "placed"
         },
         {
-          date: "2026-11-12", domain: "housing", type: "referral",
-          title: "Housing navigator referral", status: "placed", completionStatus: "unknown"
+          id: "abdul-housing-referral", date: "2026-11-12", domain: "housing", type: "referral",
+          title: "Housing navigator referral", status: "placed"
         },
         {
           date: "2026-11-12", domain: "transportation", type: "counseling",
           title: "Reviewed ride assistance options", status: "documented"
         },
         {
-          date: "2026-12-03", domain: "transportation", type: "referral",
-          title: "Ride assistance referral", status: "placed", completionStatus: "unknown"
+          id: "abdul-transport-referral", date: "2026-12-03", domain: "transportation", type: "referral",
+          title: "Ride assistance referral", status: "placed"
         },
         {
+          id: "abdul-food-service", relatedTo: "abdul-food-referral",
           date: "2026-12-03", domain: "food", type: "service",
           title: "Food pantry visit documentation", status: "unknown",
           outcome: "Unknown — no service-completion documentation was found."
@@ -130,10 +131,11 @@
           title: "Reviewed nutrition assistance resources", status: "documented"
         },
         {
-          date: "2026-12-02", domain: "food", type: "referral",
-          title: "Community food program referral", status: "placed", completionStatus: "completed"
+          id: "jordan-food-referral", date: "2026-12-02", domain: "food", type: "referral",
+          title: "Community food program referral", status: "placed"
         },
         {
+          id: "jordan-food-service", relatedTo: "jordan-food-referral",
           date: "2026-12-08", domain: "food", type: "service",
           title: "Community food program visit", status: "completed",
           outcome: "Service completion documented in this fictional demo record."
@@ -178,10 +180,11 @@
           title: "Discussed transportation support", status: "documented"
         },
         {
-          date: "2026-08-15", domain: "transportation", type: "referral",
-          title: "Ride assistance referral", status: "placed", completionStatus: "unknown"
+          id: "morgan-transport-referral", date: "2026-08-15", domain: "transportation", type: "referral",
+          title: "Ride assistance referral", status: "placed"
         },
         {
+          id: "morgan-transport-service", relatedTo: "morgan-transport-referral",
           date: "2026-10-30", domain: "transportation", type: "service",
           title: "Ride assistance service outcome", status: "unknown",
           outcome: "Unknown — no service-completion documentation was found."
@@ -249,6 +252,34 @@
     return "Not recorded";
   }
 
+  // Reads an answer's known response wording and supplies comparison metadata; the student sees a trend only when both records use the same question and scale.
+  function makeAnswer(value, domain, questionCode) {
+    var text = String(value || "").trim().toLowerCase();
+    var concernScore = null;
+    if (domain === "food") {
+      if (/^(never true|never|no)$/.test(text)) concernScore = 0;
+      else if (/^(sometimes true|sometimes)$/.test(text)) concernScore = 1;
+      else if (/^(often true|often)$/.test(text)) concernScore = 2;
+    } else if (domain === "housing") {
+      if (/stable housing|steady place to live/.test(text)) concernScore = 0;
+      else if (/worried about losing housing/.test(text)) concernScore = 1;
+      else if (/no steady place|homeless|shelter/.test(text)) concernScore = 2;
+    } else if (domain === "transportation") {
+      if (/^no\b|no transportation barrier/.test(text)) concernScore = 0;
+      else if (/^yes\b|transportation barrier/.test(text)) concernScore = 1;
+    } else if (domain === "financial") {
+      if (/not very hard/.test(text)) concernScore = 0;
+      else if (/somewhat hard/.test(text)) concernScore = 1;
+      else if (/^(very )?hard$/.test(text)) concernScore = 2;
+    }
+    return {
+      value: value || "Not recorded",
+      questionCode: questionCode || "",
+      scaleId: questionCode ? questionCode + "|" + domain : "",
+      concernScore: concernScore
+    };
+  }
+
   function observationDate(observation) {
     return observation.effectiveDateTime
       || (observation.effectivePeriod && observation.effectivePeriod.start)
@@ -268,7 +299,10 @@
         var domain = getDomain(item.code || observation.code);
         if (!domain) return;
         if (!groups[key]) groups[key] = { date: date, answers: {} };
-        groups[key].answers[domain] = observationAnswer(item);
+        var concept = item.code || observation.code || {};
+        var codings = Array.isArray(concept.coding) ? concept.coding : [];
+        var questionCode = (codings.filter(function (coding) { return coding.code; })[0] || {}).code || "";
+        groups[key].answers[domain] = makeAnswer(observationAnswer(item), domain, questionCode);
       });
     });
     return Object.keys(groups).map(function (key) { return groups[key]; })
@@ -325,6 +359,7 @@
   function normalizeCondition(condition) {
     var domain = conditionDomain(condition);
     return {
+      id: condition.id || "",
       date: resourceDate(condition),
       domain: domain,
       title: displayConcept(condition.code) || domainLabels[domain],
@@ -347,12 +382,12 @@
   function normalizeServiceRequest(service) {
     var domain = serviceDomain(service);
     return {
+      id: service.id || "",
       date: resourceDate(service),
       domain: domain,
       type: "referral",
       title: displayConcept(service.code) || "Social service referral",
       status: service.status || "Not recorded",
-      completionStatus: "unknown",
       outcome: "Unknown — a referral request does not confirm that a service was completed."
     };
   }
@@ -378,6 +413,15 @@
       loadSnapshot: function (patientId) {
         if (!demoRecords[patientId]) return Promise.reject(new Error("That fictional demo patient was not found."));
         var record = clone(demoRecords[patientId]);
+        record.screenings.forEach(function (screening) {
+          Object.keys(screening.answers).forEach(function (domain) {
+            screening.answers[domain] = makeAnswer(
+              screening.answers[domain],
+              domain,
+              "demo-" + domain + "-v1"
+            );
+          });
+        });
         record.mode = "demo";
         record.appointment = record.appointment || null;
         record.errors = {};

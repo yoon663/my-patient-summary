@@ -117,20 +117,24 @@
     .domain-food { border-top: 0.3rem solid #168b8b; }
     .domain-housing { border-top: 0.3rem solid #7250a1; }
     .domain-transportation { border-top: 0.3rem solid #1665a8; }
-    .domain-financial { grid-column: 1 / -1; }
+    .domain-financial { border-top: 0.3rem solid #b85b00; }
     .domain-label { color: #172554; font-weight: 700; }
+    .domain-food .domain-label { color: #075b5b; }
+    .domain-housing .domain-label { color: #55347f; }
+    .domain-transportation .domain-label { color: #104f83; }
+    .domain-financial .domain-label { color: #814000; }
     .empty-state { background: #fff; border-left: 0.25rem solid #526782; padding: 0.65rem 0.8rem; }
     .error-text { color: #7f1d1d; font-weight: 600; }
     .timeline { list-style: none; margin: 0.5rem 0 0; padding: 0; }
     .timeline li {
-      border-left: 0.2rem solid #168b8b;
+      border-left: 0.2rem solid #526782;
       margin-left: 0.35rem;
       padding: 0 0 0.9rem 1rem;
       position: relative;
     }
     .timeline li::before {
       background: #fff;
-      border: 0.2rem solid #168b8b;
+      border: 0.2rem solid #526782;
       border-radius: 50%;
       content: "";
       height: 0.8rem;
@@ -139,7 +143,21 @@
       top: 0.1rem;
       width: 0.8rem;
     }
+    .timeline li.domain-food { border-left-color: #168b8b; }
+    .timeline li.domain-food::before { border-color: #168b8b; }
+    .timeline li.domain-housing { border-left-color: #7250a1; }
+    .timeline li.domain-housing::before { border-color: #7250a1; }
+    .timeline li.domain-transportation { border-left-color: #1665a8; }
+    .timeline li.domain-transportation::before { border-color: #1665a8; }
+    .timeline li.domain-financial { border-left-color: #b85b00; }
+    .timeline li.domain-financial::before { border-color: #b85b00; }
     .timeline-date { font-weight: 700; margin-right: 0.45rem; }
+    .summary-list { margin: 0.5rem 0 0; padding-left: 1.25rem; }
+    .timeline-controls { align-items: flex-start; }
+    .view-toggle button[aria-pressed="true"] { background: #0b5b59; border-color: #0b5b59; }
+    .intervention-list { list-style: none; margin: 0; padding: 0; }
+    .intervention-list li { border-top: 1px solid #d5e0ed; padding: 0.65rem 0; }
+    .intervention-list li:first-child { border-top: 0; }
     #loading { font-weight: 600; }
     #error { border-left: 0.25rem solid #7f1d1d; padding-left: 0.75rem; }
     #sign-out, #exit-demo { margin: 1.25rem 0 0.5rem; }
@@ -157,7 +175,7 @@
   <main>
     <header>
       <h1>Social Needs Snapshot</h1>
-      <p class="subtitle">Provider pre-visit review</p>
+      <p class="subtitle">Review a patient’s social needs before the visit</p>
     </header>
 
     <section id="mode-picker" class="panel" aria-labelledby="mode-heading">
@@ -231,26 +249,35 @@
         </article>
       </section>
 
+      <section class="panel" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">Pre-Visit SDoH Summary</h2>
+        <p id="summary-caveat" class="muted">A concise, rule-based summary of available records. It does not infer needs from missing data.</p>
+        <div id="summary-content" aria-live="polite"></div>
+      </section>
+
       <section class="panel screening-panel" aria-labelledby="screening-heading">
         <div class="section-heading">
           <div>
-            <h2 id="screening-heading">SDoH Screening Results</h2>
+            <h2 id="screening-heading">SDoH Screening Trends</h2>
             <p id="screening-date-label" class="status-line">Choose a screening date.</p>
           </div>
           <div class="control-row">
-            <label for="screening-select">Screening date</label>
+            <label for="screening-select">Inspect screening date</label>
             <select id="screening-select"></select>
           </div>
         </div>
         <p id="screening-error" class="error-text" hidden></p>
         <p id="screening-empty" class="empty-state" hidden>No matching SDoH screening results were found.</p>
+        <div id="trend-cards" class="domain-grid"></div>
+        <h3 id="history-heading">Selected screening answers</h3>
         <div id="screening-cards" class="domain-grid"></div>
       </section>
 
       <section class="panel needs-panel" aria-labelledby="needs-heading">
         <h2 id="needs-heading">Identified Social Needs</h2>
+        <p id="needs-summary" class="muted"></p>
         <p id="needs-error" class="error-text" hidden></p>
-        <p id="needs-empty" class="empty-state" hidden>No social needs were recorded for this patient.</p>
+        <p id="needs-empty" class="empty-state" hidden>No matching Condition records were found. This does not confirm the absence of a social need.</p>
         <div id="needs-cards" class="domain-grid"></div>
       </section>
 
@@ -265,10 +292,10 @@
       <section class="panel timeline-panel" aria-labelledby="timeline-heading">
         <div class="section-heading">
           <div>
-            <h2 id="timeline-heading">Over Time</h2>
-            <p class="status-line">Screenings, identified needs, counseling, referrals, and documented services</p>
+            <h2 id="timeline-heading">Longitudinal SDoH History</h2>
+            <p class="status-line">Screening changes and documented interventions over time</p>
           </div>
-          <div class="control-row">
+          <div class="control-row timeline-controls">
             <label for="timeline-filter">Social need</label>
             <select id="timeline-filter">
               <option value="all">All social needs</option>
@@ -278,6 +305,10 @@
               <option value="financial">Financial strain</option>
               <option value="other">Other social need</option>
             </select>
+            <div class="section-actions view-toggle" role="group" aria-label="Timeline detail level">
+              <button id="summary-timeline-button" type="button" aria-pressed="true">Summary Timeline</button>
+              <button id="detailed-history-button" class="button-secondary" type="button" aria-pressed="false">Detailed History</button>
+            </div>
           </div>
         </div>
         <p id="timeline-error" class="error-text" hidden></p>
