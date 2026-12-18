@@ -84,11 +84,12 @@
       select.appendChild(option);
     });
     if (select.id === "demo-patient") {
+      select.value = demoPatients.length ? demoPatients[0].id : "";
       renderDemoPatientPreview(select.value);
     }
   }
 
-  // Reads the selected synthetic patient's name, MRN, and screening count for the picker preview.
+  // Reads the selected patient's name, MRN, screening count, and latest date so the student sees an accurate preview.
   function renderDemoPatientPreview(patientId) {
     var patient = demoPatients.filter(function (candidate) {
       return candidate.id === patientId;
@@ -98,6 +99,14 @@
     document.getElementById("demo-preview-screenings").textContent = patient
       ? String(patient.screeningCount) + " historical screenings"
       : "Screening history unavailable";
+    var latestScreening = patient && patient.mostRecentScreening
+      ? new Date(patient.mostRecentScreening + "T00:00:00").toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      })
+      : "Not recorded";
+    document.getElementById("demo-preview-most-recent").textContent = latestScreening;
   }
 
   // Requests one local demo snapshot; the student sees a loading message or a readable error.
