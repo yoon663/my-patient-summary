@@ -456,14 +456,7 @@
       mode: "demo",
       listPatients: function () {
         return Object.keys(demoRecords).map(function (id) {
-          var patient = clone(demoRecords[id].patient);
-          var screenings = demoRecords[id].screenings;
-          var screeningDates = screenings.map(function (screening) {
-            return screening.date;
-          }).filter(Boolean).sort();
-          patient.screeningCount = screenings.length;
-          patient.mostRecentScreening = screeningDates[screeningDates.length - 1] || "";
-          return patient;
+          return clone(demoRecords[id].patient);
         });
       },
       loadSnapshot: function (patientId) {

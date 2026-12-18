@@ -27,9 +27,6 @@
   document.getElementById("load-demo").addEventListener("click", function () {
     loadDemoPatient(document.getElementById("demo-patient").value);
   });
-  document.getElementById("demo-patient").addEventListener("change", function (event) {
-    renderDemoPatientPreview(event.target.value);
-  });
   document.getElementById("dashboard-patient").addEventListener("change", function (event) {
     loadDemoPatient(event.target.value);
   });
@@ -85,28 +82,7 @@
     });
     if (select.id === "demo-patient") {
       select.value = demoPatients.length ? demoPatients[0].id : "";
-      renderDemoPatientPreview(select.value);
     }
-  }
-
-  // Reads the selected patient's name, MRN, screening count, and latest date so the student sees an accurate preview.
-  function renderDemoPatientPreview(patientId) {
-    var patient = demoPatients.filter(function (candidate) {
-      return candidate.id === patientId;
-    })[0];
-    document.getElementById("demo-preview-name").textContent = patient ? patient.name : "Select a patient";
-    document.getElementById("demo-preview-mrn").textContent = patient ? patient.mrn : "Not selected";
-    document.getElementById("demo-preview-screenings").textContent = patient
-      ? String(patient.screeningCount) + " historical screenings"
-      : "Screening history unavailable";
-    var latestScreening = patient && patient.mostRecentScreening
-      ? new Date(patient.mostRecentScreening + "T00:00:00").toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "long",
-        day: "numeric"
-      })
-      : "Not recorded";
-    document.getElementById("demo-preview-most-recent").textContent = latestScreening;
   }
 
   // Requests one local demo snapshot; the student sees a loading message or a readable error.

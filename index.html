@@ -50,6 +50,10 @@
     .demo-card { background: #fffaf0; border-color: #e6ca82; }
     .live-card { background: #effbfb; border-color: #9edbd8; }
     .demo-picker-explanation { background: #f4f9ff; border: 1px solid #c8d8ec; border-radius: 0.65rem; padding: 1rem; }
+    .demo-picker-controls { display: grid; gap: 0.65rem; }
+    .demo-picker-controls label { font-weight: 700; }
+    .demo-picker-controls select { width: 100%; }
+    .demo-picker-actions { margin-top: 0.75rem; }
     .screening-panel { background: #effbfb; border-color: #9edbd8; }
     .needs-panel { background: #fffaf0; border-color: #f0dfb8; }
     .activities-panel { background: #f1f8ff; border-color: #b7d9f7; }
@@ -215,15 +219,11 @@
       <p class="source-banner source-demo">SYNTHETIC DEMO — fictional records; not authentication and not written to FHIR.</p>
       <div class="demo-picker-grid">
         <div class="mode-card">
-          <label for="demo-patient">Fictional patient</label>
-          <select id="demo-patient"></select>
-          <dl>
-            <dt>Name</dt><dd id="demo-preview-name">Select a patient</dd>
-            <dt>Fictional MRN</dt><dd id="demo-preview-mrn">Not selected</dd>
-            <dt>Historical screenings</dt><dd id="demo-preview-screenings">Screening history unavailable</dd>
-            <dt>Most recent screening</dt><dd id="demo-preview-most-recent">Not recorded</dd>
-          </dl>
-          <div class="section-actions">
+          <div class="demo-picker-controls">
+            <label for="demo-patient">Fictional patient</label>
+            <select id="demo-patient"></select>
+          </div>
+          <div class="section-actions demo-picker-actions">
             <button id="load-demo" type="button">Open Demo Record</button>
             <button id="back-to-modes" class="button-secondary" type="button">Back to data modes</button>
           </div>
@@ -232,7 +232,7 @@
           <h3>What this demo contains</h3>
           <p>Review locally stored fictional records in the shared clinician-oriented dashboard.</p>
           <p>Available SDoH categories: food insecurity, housing instability, transportation, and financial strain.</p>
-          <p>Patient identity, screening counts, and the most recent screening date update when you choose a fictional patient.</p>
+          <p>Select a fictional patient and choose <strong>Open Demo Record</strong> to review their synthetic history.</p>
           <p><strong>All names, MRNs, screenings, needs, and services are fictional demonstration data.</strong> Nothing is sent to or written to the FHIR sandbox.</p>
         </aside>
       </div>
