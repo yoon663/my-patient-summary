@@ -13,6 +13,7 @@
     "96777-8", "93025-5", "71802-3", "96778-6", "93033-9",
     "88122-7", "88123-5", "93030-5", "76513-1"
   ];
+  var maximumSearchPages = 10;
 
   var demoRecords = {
     "abdul-koepp": {
@@ -252,8 +253,8 @@
     return "Not recorded";
   }
 
-  // Reads an answer's known response wording and supplies comparison metadata; the student sees a trend only when both records use the same question and scale.
-  function makeAnswer(value, domain, questionCode) {
+  // Reads question and answer coding, retaining the fields needed to identify an equivalent response scale.
+  function makeAnswer(value, domain, question, responseConcept, effectiveDate) {
     var text = String(value || "").trim().toLowerCase();
     var concernScore = null;
     if (domain === "food") {
@@ -272,11 +273,30 @@
       else if (/somewhat hard/.test(text)) concernScore = 1;
       else if (/^(very )?hard$/.test(text)) concernScore = 2;
     }
+    var questionCoding = question && Array.isArray(question.coding)
+      ? question.coding.filter(function (coding) { return coding.code; })[0] || {}
+      : {};
+    var responseCoding = responseConcept && Array.isArray(responseConcept.coding)
+      ? responseConcept.coding.filter(function (coding) { return coding.code || coding.display; })[0] || {}
+      : {};
+    var questionCode = questionCoding.code || "";
+    var questionSystem = questionCoding.system || "";
     return {
       value: value || "Not recorded",
+      answer: value || "Not recorded",
+      domain: domain,
       questionCode: questionCode || "",
-      scaleId: questionCode ? questionCode + "|" + domain : "",
-      concernScore: concernScore
+      questionSystem: questionSystem,
+      questionDisplay: displayConcept(question) || domainLabels[domain] + " screening question",
+      responseCode: responseCoding.code || "",
+      responseSystem: responseCoding.system || "",
+      responseDisplay: displayConcept(responseConcept) || "",
+      effectiveDate: effectiveDate || "",
+      scaleId: questionCode && concernScore !== null
+        ? questionSystem + "|" + questionCode + "|" + domain + "|recognized-response-scale-v1"
+        : "",
+      concernScore: concernScore,
+      observationId: ""
     };
   }
 
@@ -287,6 +307,7 @@
       || "";
   }
 
+  // Groups observations by calendar date while preserving every component/question response in its category.
   function observationScreenings(resources) {
     var groups = {};
     resources.forEach(function (observation) {
@@ -296,19 +317,47 @@
         ? observation.component
         : [observation];
       items.forEach(function (item) {
-        var domain = getDomain(item.code || observation.code);
+        var question = item.code || observation.code || {};
+        var domain = getDomain(question);
         if (!domain) return;
-        if (!groups[key]) groups[key] = { date: date, answers: {} };
-        var concept = item.code || observation.code || {};
-        var codings = Array.isArray(concept.coding) ? concept.coding : [];
-        var questionCode = (codings.filter(function (coding) { return coding.code; })[0] || {}).code || "";
-        groups[key].answers[domain] = makeAnswer(observationAnswer(item), domain, questionCode);
+        if (!groups[key]) groups[key] = { date: date, responses: [], answers: {} };
+        var answer = makeAnswer(
+          observationAnswer(item),
+          domain,
+          question,
+          item.valueCodeableConcept,
+          date
+        );
+        answer.observationId = observation.id || "";
+        groups[key].responses.push(answer);
       });
     });
-    return Object.keys(groups).map(function (key) { return groups[key]; })
+    return Object.keys(groups).map(function (key) {
+      var screening = groups[key];
+      screening.answers = summarizeResponses(screening.responses);
+      return screening;
+    })
       .sort(function (left, right) {
         return (Date.parse(right.date || "") || 0) - (Date.parse(left.date || "") || 0);
       });
+  }
+
+  // Creates display-only category summaries without replacing the underlying individual responses.
+  function summarizeResponses(responses) {
+    var answers = {};
+    responses.forEach(function (response) {
+      if (!answers[response.domain]) {
+        answers[response.domain] = { value: "", responses: [] };
+      }
+      answers[response.domain].responses.push(response);
+    });
+    Object.keys(answers).forEach(function (domain) {
+      answers[domain].value = answers[domain].responses.map(function (response) {
+        var question = response.questionDisplay || "Screening question";
+        return question + ": " + response.answer;
+      }).join("; ");
+    });
+    return answers;
   }
 
   function patientSummary(patient) {
@@ -407,20 +456,32 @@
       mode: "demo",
       listPatients: function () {
         return Object.keys(demoRecords).map(function (id) {
-          return clone(demoRecords[id].patient);
+          var patient = clone(demoRecords[id].patient);
+          patient.screeningCount = demoRecords[id].screenings.length;
+          return patient;
         });
       },
       loadSnapshot: function (patientId) {
         if (!demoRecords[patientId]) return Promise.reject(new Error("That fictional demo patient was not found."));
         var record = clone(demoRecords[patientId]);
         record.screenings.forEach(function (screening) {
+          screening.responses = [];
           Object.keys(screening.answers).forEach(function (domain) {
-            screening.answers[domain] = makeAnswer(
+            screening.responses.push(makeAnswer(
               screening.answers[domain],
               domain,
-              "demo-" + domain + "-v1"
-            );
+              {
+                coding: [{
+                  system: "urn:example:synthetic-demo-screening",
+                  code: "demo-" + domain + "-v1",
+                  display: domainLabels[domain] + " screening response"
+                }]
+              },
+              null,
+              screening.date
+            ));
           });
+          screening.answers = summarizeResponses(screening.responses);
         });
         record.mode = "demo";
         record.appointment = record.appointment || null;
@@ -431,25 +492,121 @@
   }
 
   function createFhirSource(client) {
+    // Resolves a Bundle next link only when it remains under the authorized FHIR service URL.
+    function validateNextPage(nextHref) {
+      var serverUrl = client.getState && client.getState("serverUrl");
+      if (!serverUrl || !nextHref) return { error: "The next FHIR page link could not be validated." };
+      try {
+        var base = new URL(serverUrl);
+        var basePath = base.pathname.replace(/\/+$/, "");
+        var page = new URL(nextHref, serverUrl.replace(/\/+$/, "") + "/");
+        var underBasePath = page.pathname === basePath
+          || page.pathname.indexOf(basePath + "/") === 0;
+        if (page.origin !== base.origin || !underBasePath || page.username || page.password) {
+          return { error: "The live sandbox returned a next-page link outside its authorized FHIR service." };
+        }
+        return { url: page.href };
+      } catch (error) {
+        return { error: "The live sandbox returned an invalid next-page link." };
+      }
+    }
+
+    // Reads only the authorized patient's results, following valid Bundle links with a ten-page cap.
     function search(resourceType, patientId, options) {
       var query = resourceType + "?patient=" + encodeURIComponent(patientId) + "&_count=100";
       if (options) query += "&" + options;
-      return client.request(query).then(function (bundle) {
+      var resources = [];
+      var seen = {};
+      var pagesFetched = 0;
+      var visited = {};
+
+      function fetchPage(pageUrl) {
+        var bundleForPage = null;
+        return client.request(pageUrl, {
+          pageLimit: 1,
+          onPage: function (bundle) {
+            if (!bundle || bundle.resourceType !== "Bundle") {
+              throw new Error("The FHIR server returned an unexpected search response.");
+            }
+            bundleForPage = bundle;
+            pagesFetched += 1;
+            (Array.isArray(bundle.entry) ? bundle.entry : []).forEach(function (entry) {
+              var resource = entry && entry.resource;
+              if (!resource || resource.resourceType !== resourceType) return;
+              var resourceKey = resource.id ? resourceType + "/" + resource.id : "";
+              if (resourceKey && seen[resourceKey]) return;
+              if (resourceKey) seen[resourceKey] = true;
+              resources.push(resource);
+            });
+          }
+        }).then(function () {
+          if (!bundleForPage) {
+            throw new Error("The live sandbox did not return a valid " + resourceType + " search bundle.");
+          }
+          var nextLink = (bundleForPage.link || []).filter(function (link) {
+            return link.relation === "next" && !!link.url;
+          })[0];
+          if (!nextLink) return { status: "complete", error: "" };
+          if (pagesFetched >= maximumSearchPages) {
+            return {
+              status: "incomplete",
+              error: "Only part of the " + resourceType + " history was loaded; more pages remain beyond the safety limit."
+            };
+          }
+          var next = validateNextPage(nextLink.url);
+          if (!next.url) return { status: "incomplete", error: next.error };
+          if (visited[next.url]) {
+            return {
+              status: "incomplete",
+              error: "Only part of the " + resourceType + " history was loaded because the sandbox repeated a page link."
+            };
+          }
+          visited[next.url] = true;
+          return fetchPage(next.url);
+        });
+      }
+
+      return Promise.resolve().then(function () {
+        return fetchPage(query);
+      }).then(function (result) {
         return {
-          resources: ((bundle && bundle.entry) || [])
-            .map(function (entry) { return entry.resource; })
-            .filter(function (resource) { return resource && resource.resourceType === resourceType; }),
-          error: ""
+          resources: resources,
+          error: result.error,
+          status: result.status
         };
-      }).catch(function () {
-        return { resources: [], error: "Could not load " + resourceType + " records from the live sandbox." };
+      }).catch(function (error) {
+        var statusCode = Number(error && (error.status || error.statusCode));
+        var message;
+        var status = "failed";
+        if (statusCode === 401) {
+          message = "The live sandbox session is not authorized to load " + resourceType + " records. Sign in again.";
+          status = "unauthorized";
+        } else if (statusCode === 403) {
+          message = "The live sandbox denied access to " + resourceType + " records. Review the granted permissions.";
+          status = "unauthorized";
+        } else if (pagesFetched) {
+          message = "Only part of the " + resourceType + " history was loaded because a page request failed.";
+          status = "incomplete";
+        } else {
+          message = error && error.message === "The live sandbox did not return a valid " + resourceType + " search bundle."
+            ? error.message
+            : "Could not load " + resourceType + " records from the live sandbox.";
+        }
+        return {
+          resources: resources,
+          error: message,
+          status: status
+        };
       });
     }
 
     return {
       mode: "live",
       loadSnapshot: function () {
-        var patientId = client.patient.id;
+        var patientId = client.patient && client.patient.id;
+        if (!patientId) {
+          return Promise.reject(new Error("The SMART authorization did not provide a patient context."));
+        }
         return client.patient.read().then(function (patient) {
           return Promise.all([
             search("Observation", patientId, "code=" + encodeURIComponent(screeningCodes.join(",")) + "&_sort=-date"),

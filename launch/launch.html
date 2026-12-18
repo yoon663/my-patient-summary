@@ -14,7 +14,7 @@
 <body>
   <main>
     <h1>Choose a patient</h1>
-    <p>Search the SMART sandbox and pick one sample patient. This app then signs in as that person.</p>
+    <p>This optional picker selects a fictional patient for patient-context authorization in the SMART teaching sandbox. It does not authenticate a clinician or grant access outside the sandbox authorization.</p>
     <p><button id="browse" type="button">Browse patients</button></p>
     <p id="status"></p>
     <p id="error" class="error"></p>
@@ -39,7 +39,7 @@
       }
 
       document.getElementById("browse").disabled = true;
-      document.getElementById("status").textContent = "Pick one patient, then use the browser's submit button.";
+      document.getElementById("status").textContent = "Pick one fictional patient, then use the browser's submit button to continue patient-context authorization.";
       showError("");
 
       function onMessage(event) {

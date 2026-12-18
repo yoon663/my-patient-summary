@@ -3,47 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | Social Needs Snapshot</title>
+  <title>About the FHIR Integration Demo | Social Needs Snapshot</title>
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; line-height: 1.5; margin: 0 auto; max-width: 46rem; padding: 1.25rem; }
+    h1 { line-height: 1.2; }
+    button, a { font: inherit; }
+    button, .button-link {
+      background: #173b70;
+      border: 1px solid #173b70;
+      border-radius: 0.35rem;
+      color: #fff;
+      cursor: pointer;
+      display: inline-block;
+      min-height: 2.6rem;
+      padding: 0.5rem 0.8rem;
+      text-decoration: none;
+    }
+    button:focus-visible, a:focus-visible { outline: 3px solid #e08b00; outline-offset: 2px; }
+    .error { color: #7f1d1d; font-weight: 600; }
+    .muted { color: #344563; }
+  </style>
 </head>
 <body>
   <main>
-    <h1>Starting patient sign-in…</h1>
-    <p>You are leaving this page for the SMART sandbox. Sign in there as the patient, then the sandbox sends you back here.</p>
-    <p id="error"></p>
+    <h1>About this demonstration</h1>
+    <p>Social Needs Snapshot is designed for clinicians reviewing social determinants of health before patient appointments.</p>
+    <p>The SMART teaching sandbox uses simulated patient authorization to access fictional FHIR records. You will select a fictional patient and complete the sandbox's demonstration login. Authorized records will then appear in a clinician-oriented dashboard.</p>
+    <p>This demonstrates FHIR interoperability, not real provider authentication. The app retrieves only records authorized by the SMART client and does not write to the sandbox.</p>
+    <p class="muted">This action starts an app authorization session. It does not sign you out of the sandbox identity provider.</p>
+    <p><button id="continue" type="button">Continue to SMART Sandbox</button></p>
+    <p>To choose a specific fictional sandbox patient, use the <a href="./launch/launch.html">optional patient picker</a>. It starts the same patient-context authorization after selection.</p>
+    <p id="status" role="status" hidden></p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <p><a href="./index.html">Back to data modes</a></p>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
-    var launchOptions = [
-      3, "", "", "AUTO",
-      0, 0, 0,
-      "", "", "", "", "", "", "",
-      0, 1, ""
-    ];
+    document.getElementById("continue").addEventListener("click", startAuthorization);
 
-    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
-      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
-      + "/fhir";
+    // Requests the existing launch/patient read scopes and redirects to the sandbox login, where the student sees patient authorization.
+    function startAuthorization() {
+      var button = document.getElementById("continue");
+      var status = document.getElementById("status");
+      var error = document.getElementById("error");
+      button.disabled = true;
+      status.textContent = "Starting the SMART sandbox authorization…";
+      status.hidden = false;
+      error.textContent = "";
+      error.hidden = true;
+      if (!window.FHIR || !FHIR.oauth2 || !FHIR.oauth2.authorize) {
+        button.disabled = false;
+        status.hidden = true;
+        error.textContent = "The SMART on FHIR library could not be loaded.";
+        error.hidden = false;
+        return;
+      }
 
-    // authorize() redirects the browser. Code after it does not run
-    // unless the sandbox cannot be reached.
-    FHIR.oauth2.authorize({
-      // Public client. The sandbox does not require a registered secret.
-      clientId: "my_web_app",
-      // launch/patient asks the sandbox to pick the patient during sign-in.
-      scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read patient/ServiceRequest.read patient/Appointment.read",
-      // Must be this app's index.html. fhir-client turns the relative URL
-      // into the full GitHub Pages URL before sending it.
-      redirectUri: "index.html?mode=live",
-      iss: sandboxIss
-    }).catch(function (error) {
-      document.querySelector("h1").textContent = "Could not start sign-in";
-      document.getElementById("error").textContent = error.message || String(error);
-    });
+      // The sandbox reads the "/sim/..." segment and shows a patient login for patient-standalone launch.
+      var launchOptions = [
+        3, "", "", "AUTO",
+        0, 0, 0,
+        "", "", "", "", "", "", "",
+        0, 1, ""
+      ];
+      var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+        + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+        + "/fhir";
+
+      FHIR.oauth2.authorize({
+        clientId: "my_web_app",
+        scope: "launch/patient openid fhirUser patient/Patient.read patient/AllergyIntolerance.read patient/Condition.read patient/MedicationRequest.read patient/Immunization.read patient/Observation.read patient/ServiceRequest.read patient/Appointment.read",
+        redirectUri: "index.html?mode=live",
+        iss: sandboxIss
+      }).catch(function (authorizationError) {
+        button.disabled = false;
+        status.hidden = true;
+        error.textContent = authorizationError.message || "The SMART sandbox authorization could not be started.";
+        error.hidden = false;
+      });
+    }
   </script>
 </body>
 </html>

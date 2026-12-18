@@ -34,7 +34,7 @@
       margin-top: 1rem;
       padding: 1rem;
     }
-    .mode-grid, .overview-grid, .domain-grid {
+    .mode-grid, .overview-grid, .domain-grid, .demo-picker-grid {
       display: grid;
       gap: 0.75rem;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -49,6 +49,7 @@
     .mode-card { background: #f4f9ff; }
     .demo-card { background: #fffaf0; border-color: #e6ca82; }
     .live-card { background: #effbfb; border-color: #9edbd8; }
+    .demo-picker-explanation { background: #f4f9ff; border: 1px solid #c8d8ec; border-radius: 0.65rem; padding: 1rem; }
     .screening-panel { background: #effbfb; border-color: #9edbd8; }
     .needs-panel { background: #fffaf0; border-color: #f0dfb8; }
     .activities-panel { background: #f1f8ff; border-color: #b7d9f7; }
@@ -153,6 +154,9 @@
     .timeline li.domain-financial::before { border-color: #b85b00; }
     .timeline-date { font-weight: 700; margin-right: 0.45rem; }
     .summary-list { margin: 0.5rem 0 0; padding-left: 1.25rem; }
+    .timeline .summary-list li { border: 0; margin: 0; padding: 0.15rem 0; position: static; }
+    .timeline .summary-list li::before { content: none; }
+    .timeline > li > .timeline-date { display: block; margin-bottom: 0.25rem; }
     .timeline-controls { align-items: flex-start; }
     .view-toggle button[aria-pressed="true"] { background: #0b5b59; border-color: #0b5b59; }
     .intervention-list { list-style: none; margin: 0; padding: 0; }
@@ -163,7 +167,7 @@
     #sign-out, #exit-demo { margin: 1.25rem 0 0.5rem; }
     @media (max-width: 42rem) {
       body { padding: 1rem; }
-      .mode-grid, .overview-grid, .domain-grid { grid-template-columns: minmax(0, 1fr); }
+      .mode-grid, .overview-grid, .domain-grid, .demo-picker-grid { grid-template-columns: minmax(0, 1fr); }
       .domain-financial { grid-column: auto; }
       dl { grid-template-columns: 1fr; gap: 0; }
       dd { margin-bottom: 0.35rem; }
@@ -193,15 +197,14 @@
           <button id="open-demo" type="button">Choose a fictional patient</button>
         </article>
         <article class="mode-card live-card">
-          <h3>Live FHIR Sandbox</h3>
-          <p>Use the current SMART patient sign-in and view records authorized by that access token.</p>
+          <h3>Live FHIR Integration Demo</h3>
+          <p>Demonstrates read-only FHIR access through simulated patient authorization, not clinician authentication.</p>
           <ul class="feature-list">
             <li>Live sandbox data only</li>
             <li>Read-only FHIR requests</li>
             <li>No automatic demo fallback</li>
           </ul>
-          <a class="button-link" href="./launch.html">Sign in to the live sandbox</a>
-          <p><a href="./launch/launch.html">Browse sandbox patients before signing in</a></p>
+          <a class="button-link" href="./launch.html">Read about the FHIR integration demo</a>
         </article>
       </div>
       <p><a href="./health.html">Health check</a></p>
@@ -210,11 +213,27 @@
     <section id="demo-picker" class="panel demo-card" aria-labelledby="demo-picker-heading" hidden>
       <h2 id="demo-picker-heading">Synthetic Demo patient selection</h2>
       <p class="source-banner source-demo">SYNTHETIC DEMO — fictional records; not authentication and not written to FHIR.</p>
-      <label for="demo-patient">Fictional patient</label>
-      <select id="demo-patient"></select>
-      <div class="section-actions">
-        <button id="load-demo" type="button">Open demo record</button>
-        <button id="back-to-modes" class="button-secondary" type="button">Back to data modes</button>
+      <div class="demo-picker-grid">
+        <div class="mode-card">
+          <label for="demo-patient">Fictional patient</label>
+          <select id="demo-patient"></select>
+          <dl>
+            <dt>Name</dt><dd id="demo-preview-name">Select a patient</dd>
+            <dt>Fictional MRN</dt><dd id="demo-preview-mrn">Not selected</dd>
+            <dt>History</dt><dd id="demo-preview-screenings">Screening history unavailable</dd>
+          </dl>
+          <div class="section-actions">
+            <button id="load-demo" type="button">Open Demo Record</button>
+            <button id="back-to-modes" class="button-secondary" type="button">Back to data modes</button>
+          </div>
+        </div>
+        <aside class="demo-picker-explanation">
+          <h3>What this demo contains</h3>
+          <p>Review locally stored fictional records in the shared clinician-oriented dashboard.</p>
+          <p>Available SDoH categories: food insecurity, housing instability, transportation, and financial strain.</p>
+          <p>Patient and historical screening counts update when you choose a fictional patient.</p>
+          <p><strong>All names, MRNs, screenings, needs, and services are fictional demonstration data.</strong> Nothing is sent to or written to the FHIR sandbox.</p>
+        </aside>
       </div>
     </section>
 
@@ -229,7 +248,7 @@
           <select id="dashboard-patient"></select>
         </div>
         <button id="exit-demo" class="button-secondary" type="button" hidden>Back to data modes</button>
-        <button id="sign-out" class="button-secondary" type="button" hidden>Sign out of live sandbox</button>
+        <button id="sign-out" class="button-secondary" type="button" hidden>End FHIR app session</button>
       </div>
 
       <section class="overview-grid" aria-label="Patient and next appointment">
@@ -244,6 +263,7 @@
         <article class="overview-card" aria-labelledby="appointment-heading">
           <h2 id="appointment-heading">Next Appointment</h2>
           <p id="appointment-date" class="card-value">Not recorded</p>
+          <p class="status-line">Appointment times use US Eastern Time (America/New_York).</p>
           <p id="appointment-reason" class="status-line"></p>
           <p id="appointment-error" class="error-text" hidden></p>
         </article>
@@ -277,14 +297,14 @@
         <h2 id="needs-heading">Identified Social Needs</h2>
         <p id="needs-summary" class="muted"></p>
         <p id="needs-error" class="error-text" hidden></p>
-        <p id="needs-empty" class="empty-state" hidden>No matching Condition records were found. This does not confirm the absence of a social need.</p>
+        <p id="needs-empty" class="empty-state" hidden>No documented social needs were found in the available records. Missing documentation does not confirm absence of need.</p>
         <div id="needs-cards" class="domain-grid"></div>
       </section>
 
       <section class="panel activities-panel" aria-labelledby="activities-heading">
         <h2 id="activities-heading">Counseling, Referrals &amp; Services</h2>
         <p id="activities-error" class="error-text" hidden></p>
-        <p id="activities-empty" class="empty-state" hidden>No counseling activities or social-service referrals were recorded.</p>
+        <p id="activities-empty" class="empty-state" hidden>No counseling, referrals, or linked service outcomes were found in the available records.</p>
         <p class="muted">A referral being placed does not mean a service was completed. Missing completion documentation is shown as unknown.</p>
         <div id="activities-cards" class="domain-grid"></div>
       </section>

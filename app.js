@@ -14,6 +14,8 @@
   var loading = document.getElementById("loading");
   var errorNode = document.getElementById("error");
   var activeSnapshot = null;
+  var liveClient = null;
+  var demoPatients = [];
   var currentScreenings = [];
   var currentTrends = {};
   var timelineSummaryEvents = [];
@@ -25,14 +27,14 @@
   document.getElementById("load-demo").addEventListener("click", function () {
     loadDemoPatient(document.getElementById("demo-patient").value);
   });
+  document.getElementById("demo-patient").addEventListener("change", function (event) {
+    renderDemoPatientPreview(event.target.value);
+  });
   document.getElementById("dashboard-patient").addEventListener("change", function (event) {
     loadDemoPatient(event.target.value);
   });
   document.getElementById("exit-demo").addEventListener("click", showModePicker);
-  document.getElementById("sign-out").addEventListener("click", function () {
-    sessionStorage.clear();
-    location.href = "./index.html";
-  });
+  document.getElementById("sign-out").addEventListener("click", endLiveAppSession);
   document.getElementById("screening-select").addEventListener("change", renderSelectedScreening);
   document.getElementById("timeline-filter").addEventListener("change", renderTimeline);
   document.getElementById("summary-timeline-button").addEventListener("click", function () {
@@ -46,7 +48,7 @@
     loadLivePatient();
   } else if (params.get("mode") === "live") {
     showModePicker();
-    showError("Start a live sandbox session using the Live FHIR Sandbox option.");
+    showError("Start the FHIR Integration Demo from its information page.");
   }
 
   // Opens the local fictional patient list; the student sees a clearly labeled demo-only selection.
@@ -74,12 +76,28 @@
   // Reads the fictional patient list and fills the selector with names and demo MRNs.
   function populatePatientSelect(select) {
     select.textContent = "";
-    demoSource.listPatients().forEach(function (patient) {
+    demoPatients = demoSource.listPatients();
+    demoPatients.forEach(function (patient) {
       var option = document.createElement("option");
       option.value = patient.id;
       option.textContent = patient.name + " — " + patient.mrn;
       select.appendChild(option);
     });
+    if (select.id === "demo-patient") {
+      renderDemoPatientPreview(select.value);
+    }
+  }
+
+  // Reads the selected synthetic patient's name, MRN, and screening count for the picker preview.
+  function renderDemoPatientPreview(patientId) {
+    var patient = demoPatients.filter(function (candidate) {
+      return candidate.id === patientId;
+    })[0];
+    document.getElementById("demo-preview-name").textContent = patient ? patient.name : "Select a patient";
+    document.getElementById("demo-preview-mrn").textContent = patient ? patient.mrn : "Not selected";
+    document.getElementById("demo-preview-screenings").textContent = patient
+      ? String(patient.screeningCount) + " historical screenings"
+      : "Screening history unavailable";
   }
 
   // Requests one local demo snapshot; the student sees a loading message or a readable error.
@@ -111,12 +129,36 @@
     }
     FHIR.oauth2.ready()
       .then(function (client) {
+        liveClient = client;
         return sources.createFhirSource(client).loadSnapshot();
       })
       .then(renderSnapshot)
-      .catch(function () {
-        liveLoadFailed("Live authorization or the patient record could not be loaded. No demo data was substituted.");
+      .catch(function (error) {
+        liveClient = null;
+        liveLoadFailed(smartErrorMessage(error));
       });
+  }
+
+  // Clears only this fhirclient session state and returns to the mode chooser, without ending sandbox SSO.
+  function endLiveAppSession() {
+    var activeStateKey = liveClient && typeof liveClient.getState === "function"
+      ? liveClient.getState("key")
+      : sessionStorage.getItem("SMART_KEY");
+    var storedStateKey = sessionStorage.getItem("SMART_KEY");
+    if (activeStateKey) sessionStorage.removeItem(activeStateKey);
+    if (activeStateKey && storedStateKey === JSON.stringify(activeStateKey)) {
+      sessionStorage.removeItem("SMART_KEY");
+    }
+    liveClient = null;
+    location.href = "./index.html";
+  }
+
+  // Gives a safe, plain-language authorization message without exposing SMART or FHIR response details.
+  function smartErrorMessage(error) {
+    var status = Number(error && (error.status || error.statusCode));
+    if (status === 401) return "The sandbox authorization has expired or was not accepted. Sign in again.";
+    if (status === 403) return "The sandbox denied access to the authorized patient record. Review the granted permissions.";
+    return "Live authorization or the patient record could not be loaded. No demo data was substituted.";
   }
 
   // Restores the source chooser and displays the reason live records could not be loaded.
@@ -154,7 +196,7 @@
     banner.className = "source-banner " + (demoMode ? "source-demo" : "source-live");
     banner.textContent = demoMode
       ? "SYNTHETIC DEMO — fictional local data; not written to the FHIR server."
-      : "LIVE FHIR SANDBOX — authorized patient records; read-only.";
+      : "FHIR Integration Demo | Patient-authorized sandbox data. Fictional sandbox patient; clinician-oriented review, not real provider authentication. Read-only.";
     document.getElementById("demo-patient-switcher").hidden = !demoMode;
     document.getElementById("exit-demo").hidden = !demoMode;
     document.getElementById("sign-out").hidden = demoMode;
@@ -187,7 +229,7 @@
       date.textContent = "No upcoming appointment recorded.";
       reason.textContent = "";
     } else {
-      date.textContent = formatDate(appointment.start, true);
+      date.textContent = formatAppointmentDate(appointment.start);
       reason.textContent = appointment.reason || "Visit reason not recorded";
     }
   }
@@ -219,7 +261,8 @@
     mainDomains.forEach(function (domain) {
       var records = [];
       screenings.forEach(function (screening) {
-        var answer = screening.answers && screening.answers[domain];
+        var responses = getCategoryResponses(screening, domain);
+        var answer = combineCategoryResponses(responses);
         var value = answerValue(answer);
         if (value && value !== "Not recorded") {
           records.push({ screening: screening, answer: answer });
@@ -237,6 +280,7 @@
         if (!previousAnswer || !latestAnswer
           || !previousAnswer.questionCode || !latestAnswer.questionCode
           || previousAnswer.questionCode !== latestAnswer.questionCode
+          || previousAnswer.questionSystem !== latestAnswer.questionSystem
           || !previousAnswer.scaleId || previousAnswer.scaleId !== latestAnswer.scaleId
           || typeof previousAnswer.concernScore !== "number"
           || typeof latestAnswer.concernScore !== "number") {
@@ -252,6 +296,30 @@
       trends[domain] = trend;
     });
     return trends;
+  }
+
+  // Reads all individual response records for a category, falling back only for legacy normalized snapshots.
+  function getCategoryResponses(screening, domain) {
+    if (Array.isArray(screening.responses)) {
+      return screening.responses.filter(function (response) {
+        return response.domain === domain;
+      });
+    }
+    var answer = screening.answers && screening.answers[domain];
+    if (answer && Array.isArray(answer.responses)) return answer.responses;
+    return answer ? [answer] : [];
+  }
+
+  // Builds a display summary while deliberately withholding comparison metadata for multiple questions.
+  function combineCategoryResponses(responses) {
+    if (responses.length === 1) return responses[0];
+    if (!responses.length) return null;
+    return {
+      value: responses.map(function (response) {
+        return (response.questionDisplay || "Screening question") + ": " + answerValue(response);
+      }).join("; "),
+      responses: responses
+    };
   }
 
   // Reads each category's previous/latest values and dates; comparison wording never relies on color alone.
@@ -305,12 +373,24 @@
     cards.textContent = "";
     mainDomains.forEach(function (domain) {
       var card = createDomainCard(domain);
-      var answer = document.createElement("p");
-      answer.className = "card-value";
-      answer.textContent = screening && screening.answers[domain]
-        ? answerValue(screening.answers[domain])
-        : "Not recorded";
-      card.appendChild(answer);
+      var responses = screening ? getCategoryResponses(screening, domain) : [];
+      if (responses.length) {
+        responses.forEach(function (response) {
+          var question = document.createElement("p");
+          question.className = "card-label";
+          question.textContent = response.questionDisplay || "Screening question";
+          var answer = document.createElement("p");
+          answer.className = "card-value";
+          answer.textContent = answerValue(response);
+          card.appendChild(question);
+          card.appendChild(answer);
+        });
+      } else {
+        var missing = document.createElement("p");
+        missing.className = "card-value";
+        missing.textContent = "Not recorded";
+        card.appendChild(missing);
+      }
       cards.appendChild(card);
     });
   }
@@ -434,31 +514,25 @@
     cards.textContent = "";
     var items = (needs || []).slice().sort(sortByDomain);
     var activeCount = items.filter(function (need) { return isActiveStatus(need.status); }).length;
-    document.getElementById("needs-summary").textContent = activeCount
-      + " active documented " + pluralize(activeCount, "social need") + " across "
-      + items.length + " returned Condition " + (items.length === 1 ? "record." : "records.");
+    var summary = document.getElementById("needs-summary");
+    summary.hidden = !items.length || !!error;
+    summary.textContent = activeCount + " active documented " + pluralize(activeCount, "social need")
+      + " across " + items.length + " returned Condition " + (items.length === 1 ? "record." : "records.");
     document.getElementById("needs-empty").hidden = items.length > 0 || !!error;
     var groups = groupByDomain(items);
-    mainDomains.concat(["other"]).forEach(function (domain) {
+    domainOrder.forEach(function (domain) {
+      if (!groups[domain] || !groups[domain].length) return;
       var card = createDomainCard(domain);
-      var domainNeeds = groups[domain] || [];
-      if (domainNeeds.length) {
-        domainNeeds.forEach(function (need) {
-          var title = document.createElement("h3");
-          title.textContent = need.title || domainLabels[domain] || "Social need";
-          var status = document.createElement("p");
-          status.className = "status-pill";
-          status.textContent = "Clinical status: " + (need.status || "Unknown");
-          card.appendChild(title);
-          card.appendChild(status);
-          appendDate(card, need.date, "Recorded");
-        });
-      } else {
-        var empty = document.createElement("p");
-        empty.className = "status-line";
-        empty.textContent = error ? "Condition records unavailable." : "No matching Condition record in this category.";
-        card.appendChild(empty);
-      }
+      groups[domain].forEach(function (need) {
+        var title = document.createElement("h3");
+        title.textContent = need.title || domainLabels[domain] || "Social need";
+        var status = document.createElement("p");
+        status.className = "status-pill";
+        status.textContent = "Clinical status: " + (need.status || "Unknown");
+        card.appendChild(title);
+        card.appendChild(status);
+        appendDate(card, need.date, "Recorded");
+      });
       var trend = currentTrends[domain];
       if (trend && trend.state !== "insufficient") {
         var trendNote = document.createElement("p");
@@ -478,11 +552,12 @@
     var items = (activities || []).slice().sort(sortOldestFirst);
     document.getElementById("activities-empty").hidden = items.length > 0 || !!error;
     var groups = groupByDomain(items);
-    mainDomains.concat(["other"]).forEach(function (domain) {
+    domainOrder.forEach(function (domain) {
+      if (!groups[domain] || !groups[domain].length) return;
       var card = createDomainCard(domain);
       var list = document.createElement("ol");
       list.className = "intervention-list";
-      (groups[domain] || []).forEach(function (activity) {
+      groups[domain].forEach(function (activity) {
         var item = document.createElement("li");
         var kind = document.createElement("p");
         kind.className = "card-label";
@@ -526,14 +601,7 @@
         appendDate(item, activity.date, activity.type === "referral" ? "Placed/requested" : "Recorded");
         list.appendChild(item);
       });
-      if (!list.children.length) {
-        var empty = document.createElement("p");
-        empty.className = "status-line";
-        empty.textContent = error ? "Counseling and referral records unavailable." : "No counseling or referrals recorded in this category.";
-        card.appendChild(empty);
-      } else {
-        card.appendChild(list);
-      }
+      card.appendChild(list);
       cards.appendChild(card);
     });
   }
@@ -599,46 +667,50 @@
     card.appendChild(date);
   }
 
-  // Builds grouped screening summaries and detailed individual history entries from recorded fields.
+  // Builds dated screening, Condition, counseling, referral, and service events without dropping individual responses.
   function buildTimeline(snapshot) {
     timelineSummaryEvents = [];
     timelineDetailedEvents = [];
     var screenings = (snapshot.screenings || []).slice().sort(sortOldestFirst);
     screenings.forEach(function (screening, index) {
-      var domains = Object.keys(screening.answers || {}).filter(function (domain) {
-        return mainDomains.indexOf(domain) !== -1;
-      });
-      var changes = [];
-      var domainTexts = {};
-      domains.forEach(function (domain) {
+      mainDomains.forEach(function (domain) {
+        var responses = getCategoryResponses(screening, domain);
+        if (!responses.length) return;
         var prior = findPriorAnswer(screenings, index, domain);
-        var answer = screening.answers[domain];
-        var state = compareAnswerPair(prior && prior.answer, answer);
-        if (state === "increased" || state === "decreased" || state === "unchanged") {
-          domainTexts[domain] = domainLabels[domain] + ": " + trendLabel(state).toLowerCase();
-          changes.push(domainTexts[domain]);
-        } else {
-          domainTexts[domain] = domainLabels[domain] + ": response recorded; no comparable prior answer was available";
-        }
-        timelineDetailedEvents.push({
-          date: screening.date,
-          domain: domain,
-          kind: "Screening response",
-          text: domainLabels[domain] + ": " + answerValue(answer)
-            + (state === "increased" || state === "decreased" || state === "unchanged"
-              ? " — " + trendLabel(state).toLowerCase() + " from the previous comparable answer"
-              : "")
+        responses.forEach(function (response) {
+          var state = compareAnswerPair(prior && prior.answer, response);
+          var question = response.questionDisplay || domainLabels[domain] + " screening question";
+          var answer = answerValue(response);
+          var responseText = question + ": " + answer;
+          var codeDetails = [];
+          if (response.questionCode) {
+            codeDetails.push("Question code " + response.questionCode
+              + (response.questionSystem ? " (" + response.questionSystem + ")" : ""));
+          }
+          if (response.responseCode) {
+            codeDetails.push("Response code " + response.responseCode
+              + (response.responseSystem ? " (" + response.responseSystem + ")" : ""));
+          }
+          if (codeDetails.length) responseText += ". " + codeDetails.join("; ");
+          var comparableState = ["increased", "decreased", "unchanged"].indexOf(state) !== -1;
+          timelineDetailedEvents.push({
+            date: screening.date,
+            domain: domain,
+            kind: "Screening response",
+            text: responseText + (comparableState
+              ? ". Compared with the previous compatible answer: " + trendLabel(state) + "."
+              : prior ? ". Not comparable with the previous category response." : ".")
+          });
+          timelineSummaryEvents.push({
+            date: screening.date,
+            domain: domain,
+            kind: comparableState ? "Screening change" : "Screening response",
+            order: 1,
+            text: comparableState
+              ? domainLabels[domain] + ": " + trendLabel(state).toLowerCase() + "."
+              : responseText + (prior ? " (not comparable with the previous category response)." : ".")
+          });
         });
-      });
-      var summaryText = changes.length
-        ? "Screening changes: " + changes.join("; ") + "."
-        : "Screening responses recorded for " + joinLabels(domains) + "; no comparable prior answer was available for a change summary.";
-      timelineSummaryEvents.push({
-        date: screening.date,
-        domains: domains,
-        domainTexts: domainTexts,
-        kind: "Screening summary",
-        text: summaryText
       });
     });
 
@@ -647,8 +719,9 @@
         date: need.date,
         domain: need.domain || "other",
         kind: "Documented need",
-        text: "Need documented: " + (need.title || domainLabels[need.domain] || "Social need")
-          + " — clinical status " + (need.status || "unknown")
+        order: 2,
+        text: (need.title || domainLabels[need.domain] || "Social need")
+          + " documented — clinical status " + (need.status || "unknown")
       };
       timelineSummaryEvents.push(event);
       timelineDetailedEvents.push(event);
@@ -658,22 +731,23 @@
       var kind;
       if (activity.type === "counseling") {
         kind = "Counseling";
-        text = "Counseling documented: " + (activity.title || "Not recorded");
+        text = (activity.title || "Counseling") + " documented";
       } else if (activity.type === "service") {
         kind = "Service outcome";
         text = activity.status === "completed"
-          ? "Service completion documented: " + (activity.title || "Not recorded")
-          : "Service completion unknown: " + (activity.title || "Not recorded");
+          ? (activity.title || "Service") + " completion documented"
+          : (activity.title || "Service") + " completion unknown";
       } else {
         kind = "Referral";
         text = snapshot.mode === "demo" && activity.status === "placed"
-          ? "Referral placed: " + (activity.title || "Not recorded")
-          : "Referral request (" + (activity.status || "unknown") + "): " + (activity.title || "Not recorded");
+          ? (activity.title || "Referral") + " placed"
+          : (activity.title || "Referral") + " request (" + (activity.status || "unknown") + ")";
       }
       var activityEvent = {
         date: activity.date,
         domain: activity.domain || "other",
         kind: kind,
+        order: 3,
         text: text
       };
       timelineSummaryEvents.push(activityEvent);
@@ -681,10 +755,11 @@
     });
   }
 
-  // Finds the most recent earlier screening answer in the same category.
+  // Finds the most recent earlier screening in the same category and returns its response summary.
   function findPriorAnswer(screenings, index, domain) {
     for (var position = index - 1; position >= 0; position -= 1) {
-      var answer = screenings[position].answers && screenings[position].answers[domain];
+      var responses = getCategoryResponses(screenings[position], domain);
+      var answer = combineCategoryResponses(responses);
       if (answer && answerValue(answer) !== "Not recorded") {
         return { screening: screenings[position], answer: answer };
       }
@@ -692,9 +767,10 @@
     return null;
   }
 
-  // Checks exact question/scale metadata and compares numeric concern scores only when both are known.
+  // Compares only matching question coding and recognized scale metadata.
   function compareAnswerPair(previous, latest) {
     if (!previous || !latest || !previous.questionCode || previous.questionCode !== latest.questionCode
+      || previous.questionSystem !== latest.questionSystem
       || !previous.scaleId || previous.scaleId !== latest.scaleId
       || typeof previous.concernScore !== "number" || typeof latest.concernScore !== "number") {
       return "not-comparable";
@@ -704,27 +780,19 @@
     return "unchanged";
   }
 
-  // Reads the selected summary/detail mode and category filter; each event shows its date and plain-text kind.
+  // Filters individual events first, then groups all matching same-day events for Summary Timeline.
   function renderTimeline() {
     var filter = document.getElementById("timeline-filter").value;
     var available = timelineView === "summary" ? timelineSummaryEvents : timelineDetailedEvents;
     var events = available.filter(function (event) {
-      var domains = event.domains || [event.domain];
-      return filter === "all" || domains.indexOf(filter) !== -1;
-    }).map(function (event) {
-      if (filter !== "all" && event.domainTexts && event.domainTexts[filter]) {
-        return {
-          date: event.date,
-          domain: filter,
-          kind: event.kind,
-          text: event.domainTexts[filter] + "."
-        };
-      }
-      return event;
+      return filter === "all" || event.domain === filter;
     }).sort(function (left, right) {
       var dateDifference = (Date.parse(left.date || "") || 0) - (Date.parse(right.date || "") || 0);
       if (dateDifference) return dateDifference;
-      return domainOrder.indexOf(left.domain) - domainOrder.indexOf(right.domain);
+      var leftOrder = domainOrder.indexOf(left.domain);
+      var rightOrder = domainOrder.indexOf(right.domain);
+      if (leftOrder !== rightOrder) return leftOrder - rightOrder;
+      return (left.order || 0) - (right.order || 0);
     });
     var list = document.getElementById("timeline-list");
     list.textContent = "";
@@ -735,12 +803,54 @@
     if (!timelineError.hidden) {
       timelineError.textContent = "The timeline may be incomplete because some live FHIR records could not be loaded.";
     }
+    if (timelineView === "summary") {
+      renderSummaryTimeline(events, list);
+    } else {
+      renderDetailedTimeline(events, list);
+    }
+  }
+
+  // Renders one timeline entry per date with its filtered events grouped as a semantic list.
+  function renderSummaryTimeline(events, list) {
+    var groups = [];
+    var byDate = {};
+    events.forEach(function (event) {
+      var key = calendarDate(event.date) || "undated";
+      if (!byDate[key]) {
+        byDate[key] = { date: key, events: [] };
+        groups.push(byDate[key]);
+      }
+      byDate[key].events.push(event);
+    });
+    groups.forEach(function (group) {
+      var item = document.createElement("li");
+      var date = document.createElement("span");
+      date.className = "timeline-date";
+      date.textContent = group.date === "undated" ? "Date unknown" : formatDate(group.date, false);
+      var entries = document.createElement("ul");
+      entries.className = "summary-list";
+      group.events.forEach(function (event) {
+        var entry = document.createElement("li");
+        var kind = document.createElement("strong");
+        kind.textContent = event.kind + ": ";
+        entry.appendChild(kind);
+        entry.appendChild(document.createTextNode(event.text));
+        entries.appendChild(entry);
+      });
+      item.appendChild(date);
+      item.appendChild(entries);
+      list.appendChild(item);
+    });
+  }
+
+  // Renders every screening response and intervention as a separate dated history entry.
+  function renderDetailedTimeline(events, list) {
     events.forEach(function (event) {
       var item = document.createElement("li");
       item.className = "domain-" + (event.domain || "other");
       var date = document.createElement("span");
       date.className = "timeline-date";
-      date.textContent = event.date ? formatDate(event.date, false) : "Date unknown";
+      date.textContent = event.date ? formatDate(calendarDate(event.date), false) : "Date unknown";
       var kind = document.createElement("strong");
       kind.textContent = event.kind + ": ";
       var text = document.createElement("span");
@@ -750,6 +860,11 @@
       item.appendChild(text);
       list.appendChild(item);
     });
+  }
+
+  // Preserves the source calendar date instead of converting date-only values through a timezone.
+  function calendarDate(value) {
+    return value ? String(value).slice(0, 10) : "";
   }
 
   // Switches timeline detail level and updates accessible pressed states.
@@ -767,20 +882,33 @@
     node.hidden = !message;
   }
 
-  // Formats a FHIR date as readable local text, preserving an unparseable source value.
-  function formatDate(value, includeTime) {
+  // Formats date-only FHIR values from their calendar components without a browser-timezone shift.
+  function formatDate(value) {
     if (!value) return "";
     var date;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      var parts = value.split("-");
+    if (/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) {
+      var parts = String(value).slice(0, 10).split("-");
       date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
     } else {
       date = new Date(value);
     }
     if (isNaN(date.getTime())) return value;
-    var options = includeTime
-      ? { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }
-      : { year: "numeric", month: "short", day: "numeric" };
-    return date.toLocaleString(undefined, options);
+    return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  // Formats appointments in the documented US Eastern timezone regardless of the viewer's browser location.
+  function formatAppointmentDate(value) {
+    if (!value) return "Appointment date not recorded";
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return value;
+    return "Eastern Time: " + new Intl.DateTimeFormat(undefined, {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short"
+    }).format(date);
   }
 })();
