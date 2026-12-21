@@ -11,7 +11,7 @@ The app is hosted as static files on GitHub Pages. It has no backend, build step
 
 ## Launch Instructions
 
-Open the published app at `https://<owner>.github.io/<repo>/` or open `index.html` from the repository. Choose a mode on the landing page. Both modes use the same dashboard components.
+Open the published app at `https://yoon663.github.io/my-patient-summary/` or open `index.html` from the repository. Choose a mode on the landing page. Both modes use the same dashboard components.
 
 ### Synthetic Demo
 
